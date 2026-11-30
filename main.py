@@ -108,15 +108,16 @@ def note_events(state, batch):
                 tracks[mint] = CoinTrack(slot, price, e.get("creator"))
             touched.append(mint)
         elif kind == "TradeEvent":
-            curve = state.curves.get(mint)
-            price = curve_price(curve)
+            vq = int(e["virtual_quote_reserves"])
+            vt = int(e["virtual_token_reserves"])
+            price = vq / vt if vt > 0 else 0.0
             track = tracks.get(mint)
             if track is None:
                 track = CoinTrack(slot, price, e.get("creator"))
                 tracks[mint] = track
             if not e["is_buy"] and track.creator is not None and e.get("user") == track.creator:
                 track.creator_sold = True
-            track.hist.append((slot, price, curve.real_quote_reserves, bool(e["is_buy"]), int(e["quote_amount"])))
+            track.hist.append((slot, price, int(e["real_quote_reserves"]), bool(e["is_buy"]), int(e["quote_amount"])))
             if len(track.hist) > 400:
                 track.hist = track.hist[-400:]
             track.last_trade_slot = slot
@@ -132,10 +133,23 @@ def sync_positions(state, batch):
     for mint in list(positions_track):
         if mint not in live:
             del positions_track[mint]
+    fill_price = {}
+    fill_slot = {}
+    for f in batch["fills"]:
+        if f["status"] == "filled" and f["side"] == "buy":
+            tokens = int(f["token_amount"])
+            spent = int(f["quote_lamports"])
+            if tokens > 0:
+                curve_quote = spent - int(f["fee_lamports"])
+                fill_price[f["mint"]] = curve_quote / tokens
+                fill_slot[f["mint"]] = f["slot"]
     for mint, holding in live.items():
         if mint not in positions_track:
-            price = holding.cost_lamports / holding.token_amount if holding.token_amount else 0.0
-            positions_track[mint] = PositionTrack(slot, price)
+            price = fill_price.get(mint)
+            if price is None:
+                price = holding.cost_lamports / holding.token_amount if holding.token_amount else 0.0
+                price = price * 10_000 / 10_125
+            positions_track[mint] = PositionTrack(fill_slot.get(mint, slot), price)
 
 
 def exit_orders(state, batch):
