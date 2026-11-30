@@ -102,8 +102,9 @@ def note_events(state, batch):
         mint = e["mint"]
         kind = e["event"]
         if kind == "CreateEvent":
-            curve = state.curves.get(mint)
-            price = curve_price(curve)
+            vq = int(e["virtual_quote_reserves"])
+            vt = int(e["virtual_token_reserves"])
+            price = vq / vt if vt > 0 else 0.0
             if mint not in tracks:
                 tracks[mint] = CoinTrack(slot, price, e.get("creator"))
             touched.append(mint)
@@ -268,5 +269,9 @@ def on_batch(state, batch):
     return orders
 
 
+def on_done(state, done):
+    print(f"attempted={len(attempted)} tracks={len(tracks)}", file=sys.stderr)
+
+
 if __name__ == "__main__":
-    makefun_bot.run(on_batch)
+    makefun_bot.run(on_batch, on_done=on_done)
